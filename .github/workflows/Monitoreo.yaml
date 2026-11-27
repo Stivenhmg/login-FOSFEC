@@ -31,7 +31,7 @@ jobs:
           WEBHOOK_PRODUCTIVO: ${{ secrets.WEBHOOK_PRODUCTIVO }}
           WEBHOOK_TECNICOS: ${{ secrets.WEBHOOK_TECNICOS }}
           WEBHOOK_EMERGENCIA: ${{ secrets.WEBHOOK_EMERGENCIA }}
-        run: python check_zenith.py
+        run: python login_fosfec.py
 
       # Guarda las capturas de pantalla únicamente si algún ambiente falló
       - name: Subir capturas de error
