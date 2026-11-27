@@ -1,0 +1,43 @@
+name: Monitoreo Integral Zenith
+
+on:
+  workflow_dispatch:
+  schedule:
+    # Cada hora de 7:00 AM a 6:00 PM hora Colombia (12:00 a 23:00 UTC), lunes a viernes
+    - cron: '0 12-23 * * 1-5'
+
+jobs:
+  login-check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    container:
+      image: mcr.microsoft.com/playwright/python:v1.64.1-noble
+
+    steps:
+      # Descarga solo el último commit para iniciar más rápido
+      - name: Descargar código
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      # Instala dependencias omitiendo caché y comprobación de versión de pip
+      - name: Instalar dependencias Python
+        run: pip install --no-cache-dir --disable-pip-version-check --break-system-packages -r requirements.txt
+
+      # Ejecuta en orden Productivo -> Técnicos -> Emergencia con sus webhooks
+      - name: Ejecutar monitoreos
+        env:
+          GOOGLE_CHAT_WEBHOOK: ${{ secrets.GOOGLE_CHAT_WEBHOOK }}
+          WEBHOOK_PRODUCTIVO: ${{ secrets.WEBHOOK_PRODUCTIVO }}
+          WEBHOOK_TECNICOS: ${{ secrets.WEBHOOK_TECNICOS }}
+          WEBHOOK_EMERGENCIA: ${{ secrets.WEBHOOK_EMERGENCIA }}
+        run: python check_zenith.py
+
+      # Guarda las capturas de pantalla únicamente si algún ambiente falló
+      - name: Subir capturas de error
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: capturas-error-zenith
+          path: error_*.png
+          if-no-files-found: ignore
