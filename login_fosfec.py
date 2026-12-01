@@ -404,7 +404,7 @@ def intentar_login_unico(objetivo: dict, numero_intento: int) -> tuple[bool, str
                 page.click('[id="fAplicaciones:cbSalir"]')
                 page.wait_for_timeout(1500)
 
-            return True, "Inicio de sesión completado de forma exitosa."
+            return True, "Inicio de sesión completado de forma exitosa.."
 
         except Exception as e:
             error_mensaje = str(e)
