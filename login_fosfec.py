@@ -14,10 +14,12 @@ from playwright.sync_api import sync_playwright, TimeoutError as PlaywrightTimeo
 # Webhooks de Google Chat (General y opcionales por ambiente)
 GOOGLE_CHAT_WEBHOOK_DEFAULT = os.getenv("GOOGLE_CHAT_WEBHOOK") or "https://chat.googleapis.com/v1/spaces/AAQA32cRTYY/messages?key=AIzaSyDdI0hCZtE6vySjMm-WEfRq3CPzqKqqsHI&token=EeyVrPi97bg-sJiwwMF6p41XlC8w5BkUAUEiM2TUYxo"
 
-# Configuración ordenada de los 4 monitoreos
+# Configuración ordenada de los 3 monitoreos
 MONITOREOS = [
     {
         "nombre": "Zenith Productivo",
+        "ambiente": "FOSFEC PRODUCCION CAJAS",
+        "etiqueta_estado": "Estado Login Productivo",
         "url": os.getenv("URL_PROD") or "https://zenith.asopagos.com:8444/ASOPAGOS/faces/jsp/login.jsp",
         "app_user": os.getenv("USER_PROD") or "stiven.martinez",
         "app_pass": os.getenv("PASS_PROD") or "ZSti43$Her*=",
@@ -30,6 +32,8 @@ MONITOREOS = [
     },
     {
         "nombre": "Zenith Tecnicos",
+        "ambiente": "FOSFEC TECNICOS",
+        "etiqueta_estado": "Estado Login Técnicos",
         "url": os.getenv("URL_TEC") or "https://zenithtecnicos.asopagos.com/ASOPAGOS/faces/jsp/login.jsp",
         "app_user": os.getenv("USER_TEC") or "stiven.martinez",
         "app_pass": os.getenv("PASS_TEC") or "ZSti43$Her*=",
@@ -42,6 +46,8 @@ MONITOREOS = [
     },
     {
         "nombre": "Zenith Emergencia 1417",
+        "ambiente": "FOSFEC EMERGENCIA 1417",
+        "etiqueta_estado": "Estado Login Emergencia 1417",
         "url": os.getenv("URL_EMER") or "https://emergencia1417.asopagos.com/EMERGENCIA1417/faces/jsp/login.jsp",
         "app_user": os.getenv("USER_EMER") or "stiven.martinez",
         "app_pass": os.getenv("PASS_EMER") or "ZSti43$Her{?",
@@ -52,131 +58,27 @@ MONITOREOS = [
         "webhook": os.getenv("WEBHOOK_EMERGENCIA") or GOOGLE_CHAT_WEBHOOK_DEFAULT,
         "cerrar_sesion": False,
     },
-    {
-        "nombre": "Zenith Pruebas",
-        "url": os.getenv("URL_PRUEBAS") or "https://zenithpruebas.asopagos.com/ASOPAGOSV3/faces/jsp/login.jsp",
-        "app_user": os.getenv("USER_PRUEBAS") or "stiven.martinez",
-        "app_pass": os.getenv("PASS_PRUEBAS") or "ZSti43$Her%$",
-        "imap_server": "imap.gmail.com",
-        "email_user": os.getenv("EMAIL_PRUEBAS") or "stiven.martinez@asopagos.com",
-        "email_pass": os.getenv("EMAIL_PASS_PRUEBAS") or "kfwsxulyolkllkso",
-        "otp_from": "prestacionfosfec.com",
-        "webhook": os.getenv("WEBHOOK_PRUEBAS") or GOOGLE_CHAT_WEBHOOK_DEFAULT,
-        "cerrar_sesion": False,
-    },
 ]
 
 
-# Envía una tarjeta estructurada (Cards v2) al espacio de Google Chat
-def notificar_google_chat(
-    webhook_url: str,
-    nombre_plataforma: str,
-    exitoso: bool,
-    detalle: str,
-    url_plataforma: str = ""
-):
+# Envía el mensaje compacto a Google Chat con el formato [AMBIENTE | Estado Login ...] [✅ Up / 🔴 Down]
+def notificar_google_chat(objetivo: dict, exitoso: bool, detalle: str):
+    webhook_url = objetivo["webhook"]
+    nombre_plataforma = objetivo["nombre"]
+
     if not webhook_url or "PEGA_AQUI" in webhook_url:
         print(f"[!] Webhook no configurado para '{nombre_plataforma}'. Omitiendo notificación.")
         return
 
-    tz_colombia = timezone(timedelta(hours=-5))
-    hora_actual = datetime.now(tz_colombia).strftime("%Y-%m-%d %I:%M:%S %p")
+    ambiente = objetivo["ambiente"]
+    etiqueta_estado = objetivo["etiqueta_estado"]
 
     if exitoso:
-        estado_badge = '<font color="#188038"><b>OPERATIVO</b></font>'
-        icono_cabecera = "https://fonts.gstatic.com/s/i/short-term/release/googlesymbols/verified_user/default/48px.svg"
-        subtitulo = "Monitoreo Sintético • Acceso y OTP verificados"
-        icono_detalle = "DESCRIPTION"
+        texto = f"[{ambiente} | {etiqueta_estado}] [✅ Up] Funcional - {detalle}"
     else:
-        estado_badge = '<font color="#d93025"><b>FALLO CRÍTICO</b></font>'
-        icono_cabecera = "https://fonts.gstatic.com/s/i/short-term/release/googlesymbols/gpp_bad/default/48px.svg"
-        subtitulo = "Alerta de Disponibilidad • Requiere revisión"
-        icono_detalle = "TICKET"
+        texto = f"[{ambiente} | {etiqueta_estado}] [🔴 Down] No funcional - {detalle}"
 
-    widgets = [
-        {
-            "columns": {
-                "columnItems": [
-                    {
-                        "horizontalSizeStyle": "FILL_AVAILABLE_SPACE",
-                        "horizontalAlignment": "START",
-                        "verticalAlignment": "CENTER",
-                        "widgets": [
-                            {
-                                "decoratedText": {
-                                    "topLabel": "ESTADO DEL SERVICIO",
-                                    "text": estado_badge,
-                                    "startIcon": {"knownIcon": "STAR" if exitoso else "INVITE"}
-                                }
-                            }
-                        ]
-                    },
-                    {
-                        "horizontalSizeStyle": "FILL_AVAILABLE_SPACE",
-                        "horizontalAlignment": "START",
-                        "verticalAlignment": "CENTER",
-                        "widgets": [
-                            {
-                                "decoratedText": {
-                                    "topLabel": "FECHA Y HORA (COT)",
-                                    "text": hora_actual,
-                                    "startIcon": {"knownIcon": "CLOCK"}
-                                }
-                            }
-                        ]
-                    }
-                ]
-            }
-        },
-        {"divider": {}},
-        {
-            "decoratedText": {
-                "topLabel": "DIAGNÓSTICO DE EJECUCIÓN",
-                "text": detalle,
-                "wrapText": True,
-                "startIcon": {"knownIcon": icono_detalle}
-            }
-        }
-    ]
-
-    if url_plataforma:
-        widgets.append({
-            "buttonList": {
-                "buttons": [
-                    {
-                        "text": f"Login en {nombre_plataforma}",
-                        "icon": {"knownIcon": "OPEN_IN_NEW"},
-                        "onClick": {
-                            "openLink": {"url": url_plataforma}
-                        }
-                    }
-                ]
-            }
-        })
-
-    payload_dict = {
-        "text": f"[{'OK' if exitoso else 'ALERTA'}] {nombre_plataforma}: {detalle}",
-        "cardsV2": [
-            {
-                "cardId": f"monitoreo-{int(time.time() * 1000)}",
-                "card": {
-                    "header": {
-                        "title": nombre_plataforma,
-                        "subtitle": subtitulo,
-                        "imageUrl": icono_cabecera,
-                        "imageType": "CIRCLE"
-                    },
-                    "sections": [
-                        {
-                            "widgets": widgets
-                        }
-                    ]
-                }
-            }
-        ]
-    }
-
-    payload = json.dumps(payload_dict).encode("utf-8")
+    payload = json.dumps({"text": texto}).encode("utf-8")
     req = urllib.request.Request(
         webhook_url,
         data=payload,
@@ -185,10 +87,10 @@ def notificar_google_chat(
 
     for intento in range(1, 4):
         try:
-            print(f"[*] Enviando tarjeta de '{nombre_plataforma}' a Google Chat (Intento {intento}/3)...")
+            print(f"[*] Enviando alerta de '{nombre_plataforma}' a Google Chat (Intento {intento}/3)...")
             with urllib.request.urlopen(req, timeout=15) as resp:
                 if resp.status == 200:
-                    print(f"[+] Tarjeta de '{nombre_plataforma}' enviada con éxito.")
+                    print(f"[+] Notificación de '{nombre_plataforma}' enviada: {texto}")
                     return
         except Exception as e:
             print(f"[-] Intento {intento} fallido al notificar ({e}).")
@@ -404,7 +306,7 @@ def intentar_login_unico(objetivo: dict, numero_intento: int) -> tuple[bool, str
                 page.click('[id="fAplicaciones:cbSalir"]')
                 page.wait_for_timeout(1500)
 
-            return True, "Inicio de sesión completado de forma exitosa.."
+            return True, "Inicio de sesión completado"
 
         except Exception as e:
             error_mensaje = str(e)
@@ -421,7 +323,7 @@ def intentar_login_unico(objetivo: dict, numero_intento: int) -> tuple[bool, str
             browser.close()
 
 
-# Reintenta hasta 3 veces un ambiente y envía su tarjeta independiente a Google Chat
+# Reintenta hasta 3 veces un ambiente y envía su notificación independiente a Google Chat
 def evaluar_plataforma_con_reintentos(objetivo: dict, max_intentos: int = 3, espera_entre_intentos: int = 8) -> bool:
     nombre = objetivo["nombre"]
     ultimo_error = "Error desconocido"
@@ -431,33 +333,21 @@ def evaluar_plataforma_con_reintentos(objetivo: dict, max_intentos: int = 3, esp
         exitoso, detalle = intentar_login_unico(objetivo, intento)
 
         if exitoso:
-            msg_exito = f"{detalle}."
-            notificar_google_chat(
-                objetivo["webhook"],
-                nombre,
-                exitoso=True,
-                detalle=msg_exito,
-                url_plataforma=objetivo["url"]
-            )
+            msg_exito = f"{detalle} (Intento {intento}/{max_intentos})"
+            notificar_google_chat(objetivo, exitoso=True, detalle=msg_exito)
             return True
 
-        ultimo_error = f"Fallo engreso: {detalle}"
+        ultimo_error = f"(Fallo tras {intento}/{max_intentos} intentos) {detalle}"
 
         if intento < max_intentos:
             print(f"[*] Esperando {espera_entre_intentos}s antes de reintentar '{nombre}'...")
             time.sleep(espera_entre_intentos)
 
-    notificar_google_chat(
-        objetivo["webhook"],
-        nombre,
-        exitoso=False,
-        detalle=ultimo_error,
-        url_plataforma=objetivo["url"]
-    )
+    notificar_google_chat(objetivo, exitoso=False, detalle=ultimo_error)
     return False
 
 
-# Orquesta la ejecución secuencial de todos los monitoreos configurados
+# Orquesta la ejecución secuencial de los 3 monitoreos
 def ejecutar_suite_monitoreos():
     if es_dia_festivo_colombia():
         sys.exit(0)
@@ -479,7 +369,7 @@ def ejecutar_suite_monitoreos():
         print("\n[!] Finalizado: uno o más monitoreos reportaron fallo.")
         sys.exit(1)
 
-    print("\n[+] Finalizado: todos los monitoreos respondieron exitosamente.")
+    print("\n[+] Finalizado: los 3 monitoreos respondieron exitosamente.")
     sys.exit(0)
 
 
