@@ -12,7 +12,7 @@ import holidays
 from playwright.sync_api import sync_playwright, TimeoutError as PlaywrightTimeoutError
 
 # Webhooks de Google Chat (General y opcionales por ambiente)
-GOOGLE_CHAT_WEBHOOK_DEFAULT = os.getenv("GOOGLE_CHAT_WEBHOOK") or "https://chat.googleapis.com/v1/spaces/AAQA32cRTYY/messages?key=AIzaSyDdI0hCZtE6vySjMm-WEfRq3CPzqKqqsHI&token=EeyVrPi97bg-sJiwwMF6p41XlC8w5BkUAUEiM2TUYxo"
+GOOGLE_CHAT_WEBHOOK_DEFAULT = os.getenv("GOOGLE_CHAT_WEBHOOK") or "https://chat.googleapis.com/v1/spaces/AAAA3u104TY/messages?key=AIzaSyDdI0hCZtE6vySjMm-WEfRq3CPzqKqqsHI&token=_xqA-mEHKBirZe6pofFPcS3nboXuM3GK23vPKxZ-jD4"
 
 # Configuración ordenada de los 3 monitoreos
 MONITOREOS = [
