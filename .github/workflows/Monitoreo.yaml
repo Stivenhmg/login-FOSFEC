@@ -2,9 +2,6 @@ name: Monitoreo Integral Zenith
 
 on:
   workflow_dispatch:
-  schedule:
-    # Cada hora de 7:00 AM a 6:00 PM hora Colombia (12:00 a 23:00 UTC), lunes a viernes
-    - cron: '0 12-23 * * 1-5'
 
 jobs:
   login-check:
@@ -14,30 +11,44 @@ jobs:
       image: mcr.microsoft.com/playwright/python:v1.64.1-noble
 
     steps:
-      # Descarga solo el último commit para iniciar más rápido
       - name: Descargar código
         uses: actions/checkout@v4
         with:
           fetch-depth: 1
 
-      # Instala dependencias omitiendo caché y comprobación de versión de pip
+      - name: Restaurar estado previo del monitoreo
+        uses: actions/cache/restore@v4
+        with:
+          path: estado_zenith.json
+          key: estado-zenith-${{ github.run_id }}
+          restore-keys: |
+            estado-zenith-
+
       - name: Instalar dependencias Python
         run: pip install --no-cache-dir --disable-pip-version-check --break-system-packages -r requirements.txt
 
-      # Ejecuta en orden Productivo -> Técnicos -> Emergencia con sus webhooks
       - name: Ejecutar monitoreos
         env:
+          URL_PROD: ${{ secrets.URL_PROD }}
+          USER_PROD: ${{ secrets.USER_PROD }}
+          PASS_PROD: ${{ secrets.PASS_PROD }}
+
+          URL_TEC: ${{ secrets.URL_TEC }}
+          USER_TEC: ${{ secrets.USER_TEC }}
+          PASS_TEC: ${{ secrets.PASS_TEC }}
+
+          URL_EMER: ${{ secrets.URL_EMER }}
+          USER_EMER: ${{ secrets.USER_EMER }}
+          PASS_EMER: ${{ secrets.PASS_EMER }}
+
+          EMAIL_USER: ${{ secrets.EMAIL_USER }}
+          EMAIL_PASS: ${{ secrets.EMAIL_PASS }}
           GOOGLE_CHAT_WEBHOOK: ${{ secrets.GOOGLE_CHAT_WEBHOOK }}
-          WEBHOOK_PRODUCTIVO: ${{ secrets.WEBHOOK_PRODUCTIVO }}
-          WEBHOOK_TECNICOS: ${{ secrets.WEBHOOK_TECNICOS }}
-          WEBHOOK_EMERGENCIA: ${{ secrets.WEBHOOK_EMERGENCIA }}
         run: python login_fosfec.py
 
-      # Guarda las capturas de pantalla únicamente si algún ambiente falló
-      - name: Subir capturas de error
-        if: failure()
-        uses: actions/upload-artifact@v4
+      - name: Guardar estado actual del monitoreo
+        if: always()
+        uses: actions/cache/save@v4
         with:
-          name: capturas-error-zenith
-          path: error_*.png
-          if-no-files-found: ignore
+          path: estado_zenith.json
+          key: estado-zenith-${{ github.run_id }}

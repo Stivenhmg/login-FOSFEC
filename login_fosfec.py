@@ -11,22 +11,33 @@ from datetime import datetime, timezone, timedelta
 import holidays
 from playwright.sync_api import sync_playwright, TimeoutError as PlaywrightTimeoutError
 
-# Webhooks de Google Chat (General y opcionales por ambiente)
-GOOGLE_CHAT_WEBHOOK_DEFAULT = os.getenv("GOOGLE_CHAT_WEBHOOK") or "https://chat.googleapis.com/v1/spaces/AAAA3u104TY/messages?key=AIzaSyDdI0hCZtE6vySjMm-WEfRq3CPzqKqqsHI&token=_xqA-mEHKBirZe6pofFPcS3nboXuM3GK23vPKxZ-jD4"
+ARCHIVO_ESTADO = "estado_zenith.json"
 
-# Configuración ordenada de los 3 monitoreos
+# Ventanas de 10 minutos (Colombia) para enviar el reporte de confirmación [✅ Up]
+# Formato: ("ETIQUETA", hora_inicio, min_inicio, hora_fin, min_fin)
+VENTANAS_REPORTE_OK = [
+    ("MANANA", 6, 30, 6, 40),    # 6:30 AM a 6:40 AM
+    ("TARDE", 14, 30, 14, 40),   # 2:30 PM a 2:40 PM
+]
+
+# Carga de secretos desde variables de entorno (GitHub Secrets)
+GOOGLE_CHAT_WEBHOOK_DEFAULT = os.getenv("GOOGLE_CHAT_WEBHOOK", "")
+EMAIL_USER_DEFAULT = os.getenv("EMAIL_USER", "")
+EMAIL_PASS_DEFAULT = os.getenv("EMAIL_PASS", "")
+
+# Configuración de los 3 monitoreos
 MONITOREOS = [
     {
         "nombre": "Zenith Productivo",
         "ambiente": "FOSFEC PRODUCCION CAJAS",
         "etiqueta_estado": "Estado Login Productivo",
-        "url": os.getenv("URL_PROD") or "https://zenith.asopagos.com:8444/ASOPAGOS/faces/jsp/login.jsp",
-        "app_user": os.getenv("USER_PROD") or "stiven.martinez",
-        "app_pass": os.getenv("PASS_PROD") or "ZSti43$Her*=",
+        "url": os.getenv("URL_PROD", ""),
+        "app_user": os.getenv("USER_PROD", ""),
+        "app_pass": os.getenv("PASS_PROD", ""),
         "imap_server": "imap.gmail.com",
-        "email_user": os.getenv("EMAIL_PROD") or "stiven.martinez@asopagos.com",
-        "email_pass": os.getenv("EMAIL_PASS_PROD") or "sizdyzmyvuoqqrjc",
-        "otp_from": "prestacionfosfec.com",
+        "email_user": os.getenv("EMAIL_PROD") or EMAIL_USER_DEFAULT,
+        "email_pass": os.getenv("EMAIL_PASS_PROD") or EMAIL_PASS_DEFAULT,
+        "otp_from": os.getenv("OTP_FROM", "prestacionfosfec.com"),
         "webhook": os.getenv("WEBHOOK_PRODUCTIVO") or GOOGLE_CHAT_WEBHOOK_DEFAULT,
         "cerrar_sesion": True,
     },
@@ -34,13 +45,13 @@ MONITOREOS = [
         "nombre": "Zenith Tecnicos",
         "ambiente": "FOSFEC TECNICOS",
         "etiqueta_estado": "Estado Login Técnicos",
-        "url": os.getenv("URL_TEC") or "https://zenithtecnicos.asopagos.com/ASOPAGOS/faces/jsp/login.jsp",
-        "app_user": os.getenv("USER_TEC") or "stiven.martinez",
-        "app_pass": os.getenv("PASS_TEC") or "ZSti43$Her*=",
+        "url": os.getenv("URL_TEC", ""),
+        "app_user": os.getenv("USER_TEC", ""),
+        "app_pass": os.getenv("PASS_TEC", ""),
         "imap_server": "imap.gmail.com",
-        "email_user": os.getenv("EMAIL_TEC") or "stiven.martinez@asopagos.com",
-        "email_pass": os.getenv("EMAIL_PASS_TEC") or "sizdyzmyvuoqqrjc",
-        "otp_from": "prestacionfosfec.com",
+        "email_user": os.getenv("EMAIL_TEC") or EMAIL_USER_DEFAULT,
+        "email_pass": os.getenv("EMAIL_PASS_TEC") or EMAIL_PASS_DEFAULT,
+        "otp_from": os.getenv("OTP_FROM", "prestacionfosfec.com"),
         "webhook": os.getenv("WEBHOOK_TECNICOS") or GOOGLE_CHAT_WEBHOOK_DEFAULT,
         "cerrar_sesion": True,
     },
@@ -48,26 +59,73 @@ MONITOREOS = [
         "nombre": "Zenith Emergencia 1417",
         "ambiente": "FOSFEC EMERGENCIA 1417",
         "etiqueta_estado": "Estado Login Emergencia 1417",
-        "url": os.getenv("URL_EMER") or "https://emergencia1417.asopagos.com/EMERGENCIA1417/faces/jsp/login.jsp",
-        "app_user": os.getenv("USER_EMER") or "stiven.martinez",
-        "app_pass": os.getenv("PASS_EMER") or "ZSti43$Her{?",
+        "url": os.getenv("URL_EMER", ""),
+        "app_user": os.getenv("USER_EMER", ""),
+        "app_pass": os.getenv("PASS_EMER", ""),
         "imap_server": "imap.gmail.com",
-        "email_user": os.getenv("EMAIL_EMER") or "stiven.martinez@asopagos.com",
-        "email_pass": os.getenv("EMAIL_PASS_EMER") or "sizdyzmyvuoqqrjc",
-        "otp_from": "prestacionfosfec.com",
+        "email_user": os.getenv("EMAIL_EMER") or EMAIL_USER_DEFAULT,
+        "email_pass": os.getenv("EMAIL_PASS_EMER") or EMAIL_PASS_DEFAULT,
+        "otp_from": os.getenv("OTP_FROM", "prestacionfosfec.com"),
         "webhook": os.getenv("WEBHOOK_EMERGENCIA") or GOOGLE_CHAT_WEBHOOK_DEFAULT,
         "cerrar_sesion": False,
     },
 ]
 
 
-# Envía el mensaje compacto a Google Chat con el formato [AMBIENTE | Estado Login ...] [✅ Up / 🔴 Down]
+# Retorna la fecha y hora actual en Colombia (UTC-5)
+def ahora_colombia() -> datetime:
+    return datetime.now(timezone(timedelta(hours=-5)))
+
+
+# Retorna el identificador único del turno si la hora actual cae en una ventana programada (ej: "2026-12-15_MANANA")
+def obtener_clave_ventana_actual(ahora: datetime) -> str:
+    minutos_dia = ahora.hour * 60 + ahora.minute
+    fecha_str = ahora.strftime("%Y-%m-%d")
+
+    for etiqueta, h_ini, m_ini, h_fin, m_fin in VENTANAS_REPORTE_OK:
+        inicio = h_ini * 60 + m_ini
+        fin = h_fin * 60 + m_fin
+        if inicio <= minutos_dia <= fin:
+            return f"{fecha_str}_{etiqueta}"
+    return ""
+
+
+# Valida que los secretos mínimos existan antes de iniciar
+def validar_configuracion():
+    for obj in MONITOREOS:
+        faltantes = [k for k in ("url", "app_user", "app_pass", "email_user", "email_pass", "webhook") if not obj.get(k)]
+        if faltantes:
+            print(f"[!] Error de configuración en '{obj['nombre']}': faltan Secrets ({', '.join(faltantes)}).")
+            sys.exit(1)
+
+
+# Lee el historial de estados y marcas de último reporte OK
+def cargar_estados_previos() -> dict:
+    if os.path.exists(ARCHIVO_ESTADO):
+        try:
+            with open(ARCHIVO_ESTADO, "r", encoding="utf-8") as f:
+                return json.load(f)
+        except Exception:
+            pass
+    return {}
+
+
+# Guarda el estado actual para compararlo en la próxima ejecución
+def guardar_estados_actuales(estados: dict):
+    try:
+        with open(ARCHIVO_ESTADO, "w", encoding="utf-8") as f:
+            json.dump(estados, f, indent=2)
+    except Exception as e:
+        print(f"[!] No se pudo guardar el archivo de estado: {e}")
+
+
+# Envía el mensaje compacto a Google Chat
 def notificar_google_chat(objetivo: dict, exitoso: bool, detalle: str):
     webhook_url = objetivo["webhook"]
     nombre_plataforma = objetivo["nombre"]
 
-    if not webhook_url or "PEGA_AQUI" in webhook_url:
-        print(f"[!] Webhook no configurado para '{nombre_plataforma}'. Omitiendo notificación.")
+    if not webhook_url:
+        print(f"[!] Webhook no configurado para '{nombre_plataforma}'.")
         return
 
     ambiente = objetivo["ambiente"]
@@ -87,26 +145,24 @@ def notificar_google_chat(objetivo: dict, exitoso: bool, detalle: str):
 
     for intento in range(1, 4):
         try:
-            print(f"[*] Enviando alerta de '{nombre_plataforma}' a Google Chat (Intento {intento}/3)...")
-            with urllib.request.urlopen(req, timeout=15) as resp:
+            with urllib.request.urlopen(req, timeout=10) as resp:
                 if resp.status == 200:
-                    print(f"[+] Notificación de '{nombre_plataforma}' enviada: {texto}")
+                    print(f"[+] Alerta enviada para '{nombre_plataforma}'.")
                     return
         except Exception as e:
-            print(f"[-] Intento {intento} fallido al notificar ({e}).")
             if intento < 3:
-                time.sleep(2)
+                time.sleep(1.5)
+            else:
+                print(f"[-] Error enviando notificación ({nombre_plataforma}): {e}")
 
 
-# Valida si en la fecha actual de Colombia (UTC-5) es día festivo nacional
+# Valida si hoy es día festivo nacional en Colombia (UTC-5)
 def es_dia_festivo_colombia() -> bool:
-    tz_colombia = timezone(timedelta(hours=-5))
-    hoy_colombia = datetime.now(tz_colombia).date()
+    hoy_colombia = ahora_colombia().date()
     festivos_colombia = holidays.country_holidays("CO")
 
     if hoy_colombia in festivos_colombia:
-        nombre_festivo = festivos_colombia.get(hoy_colombia)
-        print(f"[*] Hoy ({hoy_colombia}) es festivo en Colombia: '{nombre_festivo}'. Omitiendo ejecución.")
+        print(f"[*] Hoy ({hoy_colombia}) es festivo en Colombia: '{festivos_colombia.get(hoy_colombia)}'. Omitiendo.")
         return True
     return False
 
@@ -124,7 +180,7 @@ def _conectar_imap(imap_server: str, email_user: str, email_pass: str):
     return mail
 
 
-# Devuelve el conjunto de IDs actuales del remitente en Gmail
+# Devuelve los IDs actuales del remitente en Gmail
 def _obtener_ids_existentes(mail, remitente_otp: str) -> set:
     status, messages = mail.search(None, f'(FROM "{remitente_otp}")')
     if status == "OK" and messages[0]:
@@ -140,7 +196,6 @@ def preparar_buzon_antes_de_otp(objetivo: dict) -> set:
         ids_viejos = _obtener_ids_existentes(mail, objetivo["otp_from"])
 
         if ids_viejos:
-            print(f"[*] [{objetivo['nombre']}] Limpiando {len(ids_viejos)} correo(s) OTP anterior(es)...")
             for mid in ids_viejos:
                 res, _ = mail.copy(mid, '"[Gmail]/Papelera"')
                 if res != "OK":
@@ -153,12 +208,12 @@ def preparar_buzon_antes_de_otp(objetivo: dict) -> set:
         mail.close()
         mail.logout()
     except Exception as e:
-        print(f"[!] Advertencia al preparar buzón ({objetivo['email_user']}): {e}")
+        print(f"[!] Advertencia limpiando buzón IMAP: {e}")
 
     return ids_restantes
 
 
-# Quita estilos CSS y etiquetas HTML para evitar falsos códigos numéricos
+# Elimina estilos y etiquetas HTML para evitar capturar falsos códigos numéricos
 def _limpiar_html(texto_html: str) -> str:
     texto = re.sub(r"<(style|script)[^>]*>.*?</\1>", " ", texto_html, flags=re.DOTALL | re.IGNORECASE)
     texto = re.sub(r"<[^>]+>", " ", texto)
@@ -166,15 +221,15 @@ def _limpiar_html(texto_html: str) -> str:
     return re.sub(r"\s+", " ", texto).strip()
 
 
-# Espera estrictamente un correo NUEVO (ID no presente en ids_previos) y extrae el OTP
-def extraer_otp_correo(objetivo: dict, ids_previos: set, timeout_segundos: int = 60):
-    print(f"[*] [{objetivo['nombre']}] Esperando nuevo correo OTP en {objetivo['email_user']}...")
+# Espera estrictamente un correo nuevo (ID no presente en ids_previos) y extrae el código OTP
+def extraer_otp_correo(objetivo: dict, ids_previos: set, timeout_segundos: int = 50):
+    print(f"[*] [{objetivo['nombre']}] Esperando nuevo OTP en buzón IMAP...")
     try:
         mail = _conectar_imap(objetivo["imap_server"], objetivo["email_user"], objetivo["email_pass"])
         inicio = time.time()
 
         while time.time() - inicio < timeout_segundos:
-            time.sleep(3)
+            time.sleep(2)
             mail.noop()
 
             ids_actuales = _obtener_ids_existentes(mail, objetivo["otp_from"])
@@ -219,7 +274,7 @@ def extraer_otp_correo(objetivo: dict, ids_previos: set, timeout_segundos: int =
                     codigo = todos_codigos[0] if todos_codigos else None
 
                 if codigo:
-                    print(f"[+] [{objetivo['nombre']}] Nuevo código OTP detectado: {codigo}")
+                    print(f"[+] [{objetivo['nombre']}] OTP recibido correctamente.")
                     try:
                         mail.close()
                         mail.logout()
@@ -233,15 +288,14 @@ def extraer_otp_correo(objetivo: dict, ids_previos: set, timeout_segundos: int =
         except Exception:
             pass
     except Exception as e:
-        print(f"[-] Error al consultar IMAP ({objetivo['email_user']}): {e}")
+        print(f"[-] Error consultando IMAP: {e}")
 
     return None
 
 
-# Ejecuta un intento completo de inicio de sesión para una plataforma
+# Ejecuta un intento rápido de inicio de sesión para una plataforma
 def intentar_login_unico(objetivo: dict, numero_intento: int) -> tuple[bool, str]:
     nombre = objetivo["nombre"]
-    nombre_archivo = re.sub(r"[^a-zA-Z0-9_-]", "_", nombre)
 
     with sync_playwright() as p:
         browser = p.chromium.launch(
@@ -249,127 +303,142 @@ def intentar_login_unico(objetivo: dict, numero_intento: int) -> tuple[bool, str
             args=["--no-sandbox", "--disable-setuid-sandbox", "--disable-dev-shm-usage"]
         )
         context = browser.new_context(viewport={"width": 1366, "height": 768})
+        context.route("**/*.{png,jpg,jpeg,gif,svg,woff,woff2,ttf}", lambda route: route.abort())
         page = context.new_page()
 
         try:
-            # 1. Cargar página y diligenciar credenciales
-            print(f"[*] [{nombre} | Intento {numero_intento}] Abriendo página de login...")
+            print(f"[*] [{nombre} | Intento {numero_intento}] Cargando login...")
             try:
-                page.goto(objetivo["url"], timeout=35000, wait_until="networkidle")
+                page.goto(objetivo["url"], timeout=30000, wait_until="domcontentloaded")
+                page.wait_for_selector('[id="loginForm:itCedula"]', timeout=20000)
             except PlaywrightTimeoutError:
-                raise TimeoutError("Tiempo de espera agotado al cargar la página de login (35s).")
+                raise TimeoutError("Tiempo de espera agotado al cargar la página de login.")
 
             page.fill('[id="loginForm:itCedula"]', objetivo["app_user"])
             page.fill('[id="loginForm:isPasswordLogin"]', objetivo["app_pass"])
 
-            # 2. Preparar buzón antes de solicitar el nuevo OTP
             ids_previos = preparar_buzon_antes_de_otp(objetivo)
 
-            # 3. Enviar formulario y esperar pantalla de OTP
-            print(f"[*] [{nombre} | Intento {numero_intento}] Enviando formulario inicial...")
             page.click('[id="loginForm:cbIngresarLogin"]')
-
             try:
-                page.wait_for_selector('[id="fAutenticacion:itCedula"]', timeout=25000)
+                page.wait_for_selector('[id="fAutenticacion:itCedula"]', timeout=20000)
             except PlaywrightTimeoutError:
-                raise TimeoutError("Tiempo de espera agotado esperando la pantalla de solicitud de OTP (25s).")
+                raise TimeoutError("Tiempo de espera agotado esperando la pantalla de OTP.")
 
-            # 4. Obtener nuevo OTP desde Gmail
-            codigo_otp = extraer_otp_correo(objetivo, ids_previos=ids_previos, timeout_segundos=60)
+            codigo_otp = extraer_otp_correo(objetivo, ids_previos=ids_previos, timeout_segundos=50)
             if not codigo_otp:
-                raise TimeoutError(f"No llegó un código OTP nuevo a {objetivo['email_user']} dentro de los 60s.")
+                raise TimeoutError("No llegó un código OTP nuevo al buzón en 50s.")
 
-            # 5. Ingresar OTP y validar
-            print(f"[*] [{nombre} | Intento {numero_intento}] Ingresando y validando OTP...")
             campo_otp = page.locator('[id="fAutenticacion:itCedula"]')
             campo_otp.click()
-            campo_otp.fill("")
-            campo_otp.press_sequentially(codigo_otp, delay=80)
+            campo_otp.fill(codigo_otp)
+            campo_otp.press("Tab")
 
             try:
                 with page.expect_response(lambda r: r.status in [200, 302], timeout=20000):
                     page.click('[id="fAutenticacion:btnConsumirCodigo"]')
             except PlaywrightTimeoutError:
-                raise TimeoutError("El servidor no respondió tras enviar el código OTP (20s).")
+                raise TimeoutError("El servidor no respondió tras enviar el código OTP.")
 
-            # 6. Confirmar acceso verificando presencia del botón Salir
-            print(f"[*] [{nombre} | Intento {numero_intento}] Confirmando ingreso...")
             try:
-                page.wait_for_selector('[id="fAplicaciones:cbSalir"]', timeout=45000)
+                page.wait_for_selector('[id="fAplicaciones:cbSalir"]', timeout=35000)
             except PlaywrightTimeoutError:
-                raise TimeoutError("Tiempo de espera agotado esperando la pantalla principal tras validar OTP (45s).")
+                raise TimeoutError("Tiempo de espera agotado esperando la pantalla principal tras validar OTP.")
 
-            print(f"[+] [{nombre} | Intento {numero_intento}] Inicio de sesión completado con éxito.")
+            print(f"[+] [{nombre} | Intento {numero_intento}] Login exitoso.")
 
-            # 7. Cerrar sesión si aplica para este ambiente
             if objetivo.get("cerrar_sesion", True):
                 page.click('[id="fAplicaciones:cbSalir"]')
-                page.wait_for_timeout(1500)
+                page.wait_for_timeout(1000)
 
             return True, "Inicio de sesión completado"
 
         except Exception as e:
             error_mensaje = str(e)
             print(f"[-] [{nombre} | Intento {numero_intento}] Fallo: {error_mensaje}")
-            try:
-                ruta_captura = f"error_{nombre_archivo}.png"
-                page.screenshot(path=ruta_captura, full_page=True)
-                print(f"[*] Captura guardada como '{ruta_captura}'.")
-            except Exception:
-                pass
             return False, error_mensaje
 
         finally:
             browser.close()
 
 
-# Reintenta hasta 3 veces un ambiente y envía su notificación independiente a Google Chat
-def evaluar_plataforma_con_reintentos(objetivo: dict, max_intentos: int = 3, espera_entre_intentos: int = 8) -> bool:
+# Reintenta hasta 3 veces un ambiente y retorna (exito, detalle_mensaje)
+def evaluar_plataforma_con_reintentos(objetivo: dict, max_intentos: int = 3, espera_entre_intentos: int = 4) -> tuple[bool, str]:
     nombre = objetivo["nombre"]
     ultimo_error = "Error desconocido"
 
     for intento in range(1, max_intentos + 1):
-        print(f"\n--- [{nombre}] Intento {intento} de {max_intentos} ---")
+        print(f"\n--- [{nombre}] Intento {intento}/{max_intentos} ---")
         exitoso, detalle = intentar_login_unico(objetivo, intento)
 
         if exitoso:
-            msg_exito = f"{detalle} (Intento {intento}/{max_intentos})"
-            notificar_google_chat(objetivo, exitoso=True, detalle=msg_exito)
-            return True
+            return True, f"{detalle} (Intento {intento}/{max_intentos})"
 
         ultimo_error = f"(Fallo tras {intento}/{max_intentos} intentos) {detalle}"
-
         if intento < max_intentos:
-            print(f"[*] Esperando {espera_entre_intentos}s antes de reintentar '{nombre}'...")
             time.sleep(espera_entre_intentos)
 
-    notificar_google_chat(objetivo, exitoso=False, detalle=ultimo_error)
-    return False
+    return False, ultimo_error
 
 
-# Orquesta la ejecución secuencial de los 3 monitoreos
+# Ejecuta los 3 monitoreos: avisa en caídas/recuperaciones y en las ventanas de 6:30 AM y 2:30 PM
 def ejecutar_suite_monitoreos():
+    validar_configuracion()
+
     if es_dia_festivo_colombia():
         sys.exit(0)
 
+    ahora = ahora_colombia()
+    clave_ventana = obtener_clave_ventana_actual(ahora)
+
+    estados_previos = cargar_estados_previos()
+    estados_nuevos = dict(estados_previos)
     resultados = []
 
     for indice, objetivo in enumerate(MONITOREOS, start=1):
-        print("\n========================================================")
-        print(f" MONITOREO {indice}/{len(MONITOREOS)}: {objetivo['nombre']}")
-        print("========================================================")
+        nombre = objetivo["nombre"]
+        print(f"\n================ [{indice}/{len(MONITOREOS)}] {nombre} ================")
 
-        exito = evaluar_plataforma_con_reintentos(objetivo, max_intentos=3, espera_entre_intentos=8)
+        exito, detalle = evaluar_plataforma_con_reintentos(objetivo, max_intentos=3, espera_entre_intentos=4)
         resultados.append(exito)
 
-        if indice < len(MONITOREOS):
-            time.sleep(4)
+        estado_actual = "UP" if exito else "DOWN"
+        registro_previo = estados_previos.get(nombre)
+
+        if isinstance(registro_previo, dict):
+            estado_anterior = registro_previo.get("estado")
+            ultima_ventana_ok = registro_previo.get("ultima_ventana_ok", "")
+        else:
+            estado_anterior = registro_previo
+            ultima_ventana_ok = ""
+
+        nueva_ventana_ok = ultima_ventana_ok
+
+        if estado_actual == "DOWN":
+            if estado_anterior != "DOWN":
+                notificar_google_chat(objetivo, exitoso=False, detalle=detalle)
+            else:
+                print(f"[*] [{nombre}] Sigue DOWN. Alerta ya enviada previamente.")
+        else:
+            if estado_anterior == "DOWN":
+                notificar_google_chat(objetivo, exitoso=True, detalle=f"Servicio restablecido - {detalle}")
+                if clave_ventana:
+                    nueva_ventana_ok = clave_ventana
+            elif clave_ventana and ultima_ventana_ok != clave_ventana:
+                notificar_google_chat(objetivo, exitoso=True, detalle=f"Reporte programado ({ahora.strftime('%I:%M %p')}) - {detalle}")
+                nueva_ventana_ok = clave_ventana
+            else:
+                print(f"[*] [{nombre}] Operativo (UP). Sin novedad ni ventana de reporte.")
+
+        estados_nuevos[nombre] = {
+            "estado": estado_actual,
+            "ultima_ventana_ok": nueva_ventana_ok
+        }
+
+    guardar_estados_actuales(estados_nuevos)
 
     if not all(resultados):
-        print("\n[!] Finalizado: uno o más monitoreos reportaron fallo.")
         sys.exit(1)
-
-    print("\n[+] Finalizado: los 3 monitoreos respondieron exitosamente.")
     sys.exit(0)
 
 
