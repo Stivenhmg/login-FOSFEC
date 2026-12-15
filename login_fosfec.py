@@ -372,14 +372,13 @@ def evaluar_plataforma_con_reintentos(objetivo: dict, max_intentos: int = 3, esp
         exitoso, detalle = intentar_login_unico(objetivo, intento)
 
         if exitoso:
-            return True, f"{detalle} (Intento {intento}/{max_intentos})"
+            return True, detalle
 
-        ultimo_error = f"(Fallo tras {intento}/{max_intentos} intentos) {detalle}"
+        ultimo_error = detalle
         if intento < max_intentos:
             time.sleep(espera_entre_intentos)
 
     return False, ultimo_error
-
 
 # Ejecuta los 3 monitoreos: avisa en caídas/recuperaciones y en las ventanas de 6:30 AM y 2:30 PM
 def ejecutar_suite_monitoreos():
