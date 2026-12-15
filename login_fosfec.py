@@ -8,7 +8,6 @@ import sys
 import time
 import urllib.request
 from datetime import datetime, timezone, timedelta
-import holidays
 from playwright.sync_api import sync_playwright, TimeoutError as PlaywrightTimeoutError
 
 ARCHIVO_ESTADO = "estado_zenith.json"
@@ -155,16 +154,6 @@ def notificar_google_chat(objetivo: dict, exitoso: bool, detalle: str):
             else:
                 print(f"[-] Error enviando notificación ({nombre_plataforma}): {e}")
 
-
-# Valida si hoy es día festivo nacional en Colombia (UTC-5)
-def es_dia_festivo_colombia() -> bool:
-    hoy_colombia = ahora_colombia().date()
-    festivos_colombia = holidays.country_holidays("CO")
-
-    if hoy_colombia in festivos_colombia:
-        print(f"[*] Hoy ({hoy_colombia}) es festivo en Colombia: '{festivos_colombia.get(hoy_colombia)}'. Omitiendo.")
-        return True
-    return False
 
 
 # Conecta al buzón IMAP y selecciona la carpeta principal de Gmail
@@ -384,9 +373,7 @@ def evaluar_plataforma_con_reintentos(objetivo: dict, max_intentos: int = 3, esp
 def ejecutar_suite_monitoreos():
     validar_configuracion()
 
-    if es_dia_festivo_colombia():
-        sys.exit(0)
-
+    
     ahora = ahora_colombia()
     clave_ventana = obtener_clave_ventana_actual(ahora)
 
