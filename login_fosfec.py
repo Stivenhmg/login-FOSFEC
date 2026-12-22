@@ -14,10 +14,7 @@ ARCHIVO_ESTADO = "estado_zenith.json"
 
 # Ventanas de 10 minutos (Colombia) para enviar el reporte de confirmación [✅ Up]
 # Formato: ("ETIQUETA", hora_inicio, min_inicio, hora_fin, min_fin)
-VENTANAS_REPORTE_OK = [
-    ("MANANA", 6, 30, 6, 40),    # 6:30 AM a 6:40 AM
-    ("TARDE", 14, 30, 14, 40),   # 2:30 PM a 2:40 PM
-]
+VENTANAS_REPORTE_OK = []
 
 # Carga de secretos desde variables de entorno (GitHub Secrets)
 GOOGLE_CHAT_WEBHOOK_DEFAULT = os.getenv("GOOGLE_CHAT_WEBHOOK", "")
